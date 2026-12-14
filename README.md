@@ -10,8 +10,7 @@
 >   `.exe`. Everything it needs is bundled, so it works without an internet
 >   connection, and neither version asks for administrator rights.
 > - **Image slider fixed.** Zooming and panning now move both images together so
->   they stay perfectly aligned, and the wipe divider no longer drifts while you
->   move the image.
+>   they stay perfectly aligned.
 > - **Easier viewing.** New Fit / Fill / Stretch scaling, fullscreen, and a
 >   scrollbar for tall images.
 >
