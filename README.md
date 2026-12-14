@@ -11,8 +11,7 @@
 >   connection, and neither version asks for administrator rights.
 > - **Image slider fixed.** Zooming and panning now move both images together so
 >   they stay perfectly aligned.
-> - **Easier viewing.** New Fit / Fill / Stretch scaling, fullscreen, and a
->   scrollbar for tall images.
+> - **Easier viewing.** Fullscreen mode button, vertical panning when zoomed, scaling buttons and zoom value moved out of the center of the window.
 >
 > Everything else — video, audio, 3D, documents, exports — is unchanged from the
 > original project.
