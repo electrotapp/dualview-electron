@@ -3,30 +3,13 @@
  * No FFmpeg dependency - much faster to load
  */
 
-// Load gif.js from CDN
-let GIF: any = null
-let gifJsLoaded = false
-let loadingPromise: Promise<void> | null = null
+// gif.js is bundled locally (no CDN / network access).
+// @ts-expect-error - gif.js-upgrade doesn't have types
+import GIF from 'gif.js-upgrade'
+import { gifWorkerUrl } from './gifJs'
 
 async function loadGifJs(): Promise<void> {
-  if (gifJsLoaded && GIF) return
-
-  if (loadingPromise) return loadingPromise
-
-  loadingPromise = new Promise((resolve, reject) => {
-    // Load gif.js from CDN
-    const script = document.createElement('script')
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.js'
-    script.onload = () => {
-      GIF = (window as any).GIF
-      gifJsLoaded = true
-      resolve()
-    }
-    script.onerror = () => reject(new Error('Failed to load gif.js'))
-    document.head.appendChild(script)
-  })
-
-  return loadingPromise
+  // gif.js is bundled locally; nothing to fetch.
 }
 
 export interface GifExportOptions {
@@ -64,7 +47,7 @@ export async function createGifFromFrames(
       quality: options.quality,
       width: options.width,
       height: options.height,
-      workerScript: 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js',
+      workerScript: gifWorkerUrl(),
     })
 
     // Add frames

@@ -1,6 +1,6 @@
 import { useRef, Suspense, useEffect, useMemo, useState, useCallback } from 'react'
 import { Canvas, useThree, useFrame } from '@react-three/fiber'
-import { OrbitControls, useGLTF, Environment, ContactShadows, Grid } from '@react-three/drei'
+import { OrbitControls, useGLTF, ContactShadows, Grid } from '@react-three/drei'
 import { useTimelineStore } from '../../stores/timelineStore'
 import { useMediaStore } from '../../stores/mediaStore'
 import { usePlaybackStore } from '../../stores/playbackStore'
@@ -155,15 +155,16 @@ function SceneSetup({ children, isPrimary }: { children: React.ReactNode; isPrim
       {/* Flat dark grey background */}
       <color attach="background" args={['#4a4a4a']} />
 
-      {/* Ambient and directional lights */}
-      <ambientLight intensity={0.09} />
+      {/* Ambient and directional lights (offline — no HDRI environment) */}
+      <ambientLight intensity={0.6} />
+      <hemisphereLight args={['#ffffff', '#3a3a3a', 0.8]} />
       <directionalLight
         position={[5, 8, 5]}
-        intensity={0.15}
+        intensity={1.4}
         castShadow
         shadow-mapSize={[1024, 1024]}
       />
-      <directionalLight position={[-5, 5, -5]} intensity={0.08} />
+      <directionalLight position={[-5, 5, -5]} intensity={0.5} />
 
       {/* Model */}
       {children}
@@ -192,9 +193,6 @@ function SceneSetup({ children, isPrimary }: { children: React.ReactNode; isPrim
         fadeStrength={1}
         infiniteGrid
       />
-
-      {/* Environment for lighting */}
-      <Environment preset="studio" environmentIntensity={0.3} />
 
       {/* Camera controls */}
       {isPrimary ? <CameraSyncPrimary /> : <CameraSyncSecondary />}

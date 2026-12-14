@@ -1,3 +1,23 @@
+> **About this fork**
+>
+> This is a fork of [DualView](https://github.com/gokayfem/dualview) by Gökay Aydoğan.
+> It turns the original browser-based comparison tool into a ready-to-run **Windows
+> desktop app**.
+>
+> What's different in this fork:
+>
+> - **Desktop app, fully offline.** Ships as a normal installer and as a portable
+>   `.exe`. Everything it needs is bundled, so it works without an internet
+>   connection, and neither version asks for administrator rights.
+> - **Image slider fixed.** Zooming and panning now move both images together so
+>   they stay perfectly aligned, and the wipe divider no longer drifts while you
+>   move the image.
+> - **Easier viewing.** New Fit / Fill / Stretch scaling, fullscreen, and a
+>   scrollbar for tall images.
+>
+> Everything else — video, audio, 3D, documents, exports — is unchanged from the
+> original project.
+
 <p align="center">
   <img src="public/favicon.svg" width="80" height="80" alt="DualView Logo">
 </p>

@@ -24,9 +24,10 @@ export async function getFFmpeg(): Promise<FFmpeg> {
       console.log('[FFmpeg] Loading progress:', Math.round(progress * 100) + '%')
     })
 
-    // Load FFmpeg with CORS-enabled URLs
-    const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm'
-    console.log('[FFmpeg] Fetching FFmpeg core from CDN...')
+    // Load FFmpeg core from the app bundle (no network access).
+    // Files are copied into public/ffmpeg-core by scripts/vendor-ffmpeg.mjs.
+    const baseURL = `${import.meta.env.BASE_URL}ffmpeg-core`
+    console.log('[FFmpeg] Loading bundled FFmpeg core...')
 
     try {
       await ffmpeg.load({

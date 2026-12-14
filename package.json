@@ -2,6 +2,7 @@
   "name": "dualview",
   "version": "1.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "license": "MIT",
   "description": "Open source side-by-side comparison tool for images, videos, audio files, and AI prompts",
   "repository": {
@@ -10,10 +11,16 @@
   },
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/vendor-ffmpeg.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:security": "playwright test"
+    "test:security": "playwright test",
+    "electron:dev": "concurrently -k -n VITE,ELECTRON \"vite\" \"wait-on tcp:127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+    "electron:start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win nsis portable",
+    "dist:portable": "npm run build && electron-builder --win portable",
+    "dist:installer": "npm run build && electron-builder --win nsis"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
@@ -60,6 +67,12 @@
     "tailwindcss": "^4.1.18",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
-    "vite": "^7.3.8"
+    "vite": "^7.3.8",
+    "@ffmpeg/core": "^0.12.6",
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "wait-on": "^8.0.1"
   }
 }

@@ -7,7 +7,7 @@ import { cn } from '../../lib/utils'
 import { useSyncedZoom } from '../../hooks/useSyncedZoom'
 import { useOptimizedClipSync } from '../../hooks/useOptimizedVideoSync'
 import { useDropZone } from '../../hooks/useDropZone'
-import { Upload } from 'lucide-react'
+import { Upload, Maximize2, Minimize2 } from 'lucide-react'
 
 interface VideoBounds {
   left: number
@@ -22,23 +22,33 @@ interface VideoBounds {
  * Uses overflow:hidden technique instead of clipPath for better performance.
  * Based on: https://gist.github.com/CodeMyUI/34f82e50cde3c10fbf09e37a6fbf2fa5
  */
+function clampToVisible(value: number, lo: number, hi: number, size: number): number {
+  if (hi > lo) return Math.min(Math.max(value, lo), hi)
+  return Math.min(Math.max(value, 0), size)
+}
+
 export function SliderComparison() {
   const containerRef = useRef<HTMLDivElement>(null)
   const videoARef = useRef<HTMLVideoElement>(null)
   const videoBRef = useRef<HTMLVideoElement>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [videoBounds, setVideoBounds] = useState<VideoBounds | null>(null)
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
+  const [isFullscreen, setIsFullscreen] = useState(false)
 
-  const { sliderPosition, setSliderPosition, sliderOrientation, hideSlider, toggleHideSlider } = useProjectStore()
+  const { sliderPosition, setSliderPosition, sliderOrientation, hideSlider, toggleHideSlider, imageFitMode, setImageFitMode, setPan } = useProjectStore()
   const { tracks } = useTimelineStore()
   const { currentTime } = usePlaybackStore()
   const { getFile } = useMediaStore()
-  const { zoom, resetZoom, getTransformStyle, containerProps } = useSyncedZoom()
+  const { zoom, panX, panY, resetZoom, getTransformStyle, containerProps } = useSyncedZoom()
   const dropZoneA = useDropZone({ trackType: 'a' })
   const dropZoneB = useDropZone({ trackType: 'b' })
 
   const imgARef = useRef<HTMLImageElement>(null)
   const imgBRef = useRef<HTMLImageElement>(null)
+  // Latest visible-image rect (viewport px), read by the drag handlers so the
+  // divider can be clamped at drag time without re-clamping during panning.
+  const visibleRef = useRef({ left: 0, top: 0, right: 0, bottom: 0 })
 
   // Get tracks
   const trackA = tracks.find(t => t.type === 'a')
@@ -81,6 +91,7 @@ export function SliderComparison() {
 
     const containerWidth = container.clientWidth
     const containerHeight = container.clientHeight
+    setContainerSize({ width: containerWidth, height: containerHeight })
 
     // Get video dimensions - prefer actual video element dimensions, then media metadata
     // Use whichever video/media is available (A takes priority)
@@ -166,59 +177,47 @@ export function SliderComparison() {
   // Handle touch events for mobile support
   const handleTouchMove = useCallback(
     (e: TouchEvent) => {
-      if (!containerRef.current || !videoBounds) return
+      if (!containerRef.current) return
       e.preventDefault()
 
       const touch = e.touches[0]
       const rect = containerRef.current.getBoundingClientRect()
-      let position: number
-
-      if (sliderOrientation === 'vertical') {
-        const x = touch.clientX - rect.left
-        const relativeX = (x - videoBounds.left) / videoBounds.width
-        position = relativeX * 100
-      } else {
-        const y = touch.clientY - rect.top
-        const relativeY = (y - videoBounds.top) / videoBounds.height
-        position = relativeY * 100
-      }
+      const v = visibleRef.current
+      const position =
+        sliderOrientation === 'vertical'
+          ? (clampToVisible(touch.clientX - rect.left, v.left, v.right, rect.width) / rect.width) * 100
+          : (clampToVisible(touch.clientY - rect.top, v.top, v.bottom, rect.height) / rect.height) * 100
 
       setSliderPosition(Math.max(0, Math.min(100, position)))
     },
-    [sliderOrientation, setSliderPosition, videoBounds]
+    [sliderOrientation, setSliderPosition]
   )
 
   const handleMouseMove = useCallback(
     (e: MouseEvent | React.MouseEvent) => {
-      if (!containerRef.current || !videoBounds) return
+      if (!containerRef.current) return
 
       const rect = containerRef.current.getBoundingClientRect()
-      let position: number
-
-      if (sliderOrientation === 'vertical') {
-        // Constrain to video bounds horizontally
-        const x = e.clientX - rect.left
-        const relativeX = (x - videoBounds.left) / videoBounds.width
-        position = relativeX * 100
-      } else {
-        // Constrain to video bounds vertically
-        const y = e.clientY - rect.top
-        const relativeY = (y - videoBounds.top) / videoBounds.height
-        position = relativeY * 100
-      }
+      const v = visibleRef.current
+      const position =
+        sliderOrientation === 'vertical'
+          ? (clampToVisible(e.clientX - rect.left, v.left, v.right, rect.width) / rect.width) * 100
+          : (clampToVisible(e.clientY - rect.top, v.top, v.bottom, rect.height) / rect.height) * 100
 
       setSliderPosition(Math.max(0, Math.min(100, position)))
     },
-    [sliderOrientation, setSliderPosition, videoBounds]
+    [sliderOrientation, setSliderPosition]
   )
 
   const handleMouseDown = (e: React.MouseEvent) => {
     e.preventDefault()
+    e.stopPropagation() // don't also start a pan
     setIsDragging(true)
   }
 
   const handleTouchStart = (e: React.TouchEvent) => {
     e.preventDefault()
+    e.stopPropagation()
     setIsDragging(true)
   }
 
@@ -248,7 +247,33 @@ export function SliderComparison() {
   const isVertical = sliderOrientation === 'vertical'
   const transformStyle = getTransformStyle()
 
-  // Keyboard shortcut to toggle slider visibility (H key)
+  // Scaling strategy for images/videos of differing dimensions.
+  const objectFit: React.CSSProperties['objectFit'] =
+    imageFitMode === 'fill' ? 'cover' : imageFitMode === 'stretch' ? 'fill' : 'contain'
+
+  // Fullscreen the slider view (HTML Fullscreen API; works in the browser and
+  // inside the Electron shell).
+  const toggleFullscreen = useCallback(async () => {
+    const el = containerRef.current
+    if (!el) return
+    try {
+      if (document.fullscreenElement === el) {
+        await document.exitFullscreen()
+      } else {
+        await el.requestFullscreen()
+      }
+    } catch (err) {
+      console.warn('Fullscreen not available:', err)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(document.fullscreenElement === containerRef.current)
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+
+  // Keyboard shortcut to toggle slider visibility (H key) and fullscreen (F key)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
@@ -257,62 +282,147 @@ export function SliderComparison() {
       if (e.key === 'h' || e.key === 'H') {
         e.preventDefault()
         toggleHideSlider()
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault()
+        toggleFullscreen()
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [toggleHideSlider])
+  }, [toggleHideSlider, toggleFullscreen])
 
-  // Calculate clipper dimensions based on slider position
-  const clipperStyle = useMemo(() => {
-    if (!videoBounds) return {}
+  const viewW = containerSize.width || 1
+  const viewH = containerSize.height || 1
+  const cx = viewW / 2
+  const cy = viewH / 2
 
+  // The media box at 100% zoom. 'fit' letterboxes inside the viewport; 'fill'
+  // and 'stretch' use the whole viewport so the media actually fills it — this
+  // is what makes the Scale (Fit/Fill/Stretch) buttons take effect.
+  const mediaRect = videoBounds
+    ? imageFitMode === 'fit'
+      ? videoBounds
+      : { left: 0, top: 0, width: viewW, height: viewH }
+    : null
+
+  // Screen-space rect of the media at the current zoom/pan (mirrors the CSS
+  // transform: screen = center + zoom * (point - center) + pan).
+  const zoomedLeft = mediaRect ? cx + zoom * (mediaRect.left - cx) + panX : 0
+  const zoomedTop = mediaRect ? cy + zoom * (mediaRect.top - cy) + panY : 0
+  const zoomedW = mediaRect ? zoom * mediaRect.width : viewW
+  const zoomedH = mediaRect ? zoom * mediaRect.height : viewH
+
+  // Visible portion of the media, clamped to the viewport (pan-aware; used for
+  // clamping the divider while dragging).
+  const visLeft = Math.max(0, zoomedLeft)
+  const visTop = Math.max(0, zoomedTop)
+  const visRight = Math.min(viewW, zoomedLeft + zoomedW)
+  const visBottom = Math.min(viewH, zoomedTop + zoomedH)
+
+  // Zoomed image area ignoring pan. The divider's extent is derived from this so
+  // panning never slides the handle along its own axis.
+  const framedLeft = mediaRect ? cx + zoom * (mediaRect.left - cx) : 0
+  const framedTop = mediaRect ? cy + zoom * (mediaRect.top - cy) : 0
+  const frameLeft = Math.max(0, framedLeft)
+  const frameTop = Math.max(0, framedTop)
+  const frameRight = Math.min(viewW, framedLeft + zoomedW)
+  const frameBottom = Math.min(viewH, framedTop + zoomedH)
+
+  // Keep the latest visible rect for the drag handlers.
+  visibleRef.current = { left: visLeft, top: visTop, right: visRight, bottom: visBottom }
+
+  // The divider is anchored in screen space. It must NOT be re-clamped to the
+  // moving visible area during panning (that dragged the divider along with the
+  // image). It is clamped at drag time and when zoom/fit changes (effect below).
+  const effectiveFraction = sliderPosition / 100
+
+  // Screen-space clip for layer A, aligned to the clamped divider.
+  const clipInset = isVertical
+    ? `inset(0 ${100 - effectiveFraction * 100}% 0 0)`
+    : `inset(0 0 ${100 - effectiveFraction * 100}% 0)`
+  const clipPathStyle: React.CSSProperties = {
+    clipPath: clipInset,
+    WebkitClipPath: clipInset,
+  }
+
+  // Media box style shared by both layers (identical position/size).
+  const stageMediaStyle = mediaRect
+    ? {
+        position: 'absolute' as const,
+        left: mediaRect.left,
+        top: mediaRect.top,
+        width: mediaRect.width,
+        height: mediaRect.height,
+      }
+    : {}
+
+  // Vertical scrollbar geometry — shown only when the zoomed media is taller
+  // than the viewport. Maps the pan range to the scroll thumb.
+  const hasVerticalOverflow = viewH > 0 && zoomedH > viewH + 0.5
+  const baseTop = mediaRect ? cy + zoom * (mediaRect.top - cy) : 0
+  const panTopLimit = -baseTop
+  const panBottomLimit = viewH - baseTop - zoomedH
+  const panSpan = panTopLimit - panBottomLimit
+  const scrollFraction = panSpan > 0
+    ? Math.min(1, Math.max(0, (panTopLimit - panY) / panSpan))
+    : 0
+  const thumbHeightPx = hasVerticalOverflow ? Math.max(24, (viewH / zoomedH) * viewH) : 0
+  const thumbTopPx = hasVerticalOverflow ? scrollFraction * (viewH - thumbHeightPx) : 0
+
+  // Re-clamp the divider into the visible image area when the zoom level or fit
+  // mode changes — but deliberately not while panning.
+  useEffect(() => {
+    const v = visibleRef.current
+    const frac = sliderPosition / 100
+    let next = frac
     if (isVertical) {
-      // Horizontal slider - clip from left
-      return {
-        position: 'absolute' as const,
-        left: videoBounds.left,
-        top: videoBounds.top,
-        width: (sliderPosition / 100) * videoBounds.width,
-        height: videoBounds.height,
-        overflow: 'hidden' as const,
-      }
-    } else {
-      // Vertical slider - clip from top
-      return {
-        position: 'absolute' as const,
-        left: videoBounds.left,
-        top: videoBounds.top,
-        width: videoBounds.width,
-        height: (sliderPosition / 100) * videoBounds.height,
-        overflow: 'hidden' as const,
-      }
+      if (v.right > v.left) next = Math.min(Math.max(frac * viewW, v.left), v.right) / viewW
+    } else if (v.bottom > v.top) {
+      next = Math.min(Math.max(frac * viewH, v.top), v.bottom) / viewH
     }
-  }, [videoBounds, sliderPosition, isVertical])
+    const nextPos = Math.max(0, Math.min(100, next * 100))
+    if (Math.abs(nextPos - sliderPosition) > 0.01) setSliderPosition(nextPos)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoom, imageFitMode, sliderOrientation])
 
-  // Style for the media inside the clipper - needs to match the background position
-  const clippedMediaStyle = useMemo(() => {
-    if (!videoBounds) return {}
+  const [isScrollDragging, setIsScrollDragging] = useState(false)
+  const scrollTrackRef = useRef<HTMLDivElement>(null)
 
-    return {
-      position: 'absolute' as const,
-      left: 0,
-      top: 0,
-      width: videoBounds.width,
-      height: videoBounds.height,
+  useEffect(() => {
+    if (!isScrollDragging) return
+    const onMove = (ev: MouseEvent) => {
+      const track = scrollTrackRef.current
+      if (!track || panSpan <= 0) return
+      const rect = track.getBoundingClientRect()
+      const thumbH = Math.max(24, (viewH / zoomedH) * rect.height)
+      const usable = Math.max(1, rect.height - thumbH)
+      const frac = Math.min(1, Math.max(0, (ev.clientY - rect.top - thumbH / 2) / usable))
+      const nextPanY = panTopLimit - frac * panSpan
+      setPan(panX, nextPanY)
     }
-  }, [videoBounds])
+    const onUp = () => setIsScrollDragging(false)
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [isScrollDragging, panSpan, panTopLimit, panX, setPan, viewH, zoomedH])
 
   return (
     <div
       ref={containerRef}
       className="relative w-full h-full bg-black overflow-hidden select-none"
       onWheel={containerProps.onWheel}
+      onMouseDown={containerProps.onMouseDown}
+      onMouseMove={containerProps.onMouseMove}
+      onMouseUp={containerProps.onMouseUp}
+      onMouseLeave={containerProps.onMouseLeave}
     >
       {/* Zoom indicator (IMG-002) */}
       {zoom > 1 && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-black/70 backdrop-blur-sm px-3 py-1 flex items-center gap-2">
+        <div className="absolute top-4 right-16 z-20 bg-black/70 backdrop-blur-sm px-3 py-1 flex items-center gap-2">
           <span className="text-xs text-text-primary font-medium">{Math.round(zoom * 100)}%</span>
           <button
             onClick={(e) => { e.stopPropagation(); resetZoom() }}
@@ -327,37 +437,36 @@ export function SliderComparison() {
       {/* Show mediaB, or mediaA with low opacity if only A is uploaded */}
       {videoBounds && (
         <div
-          className="absolute"
-          style={{
-            ...transformStyle,
-            left: videoBounds.left,
-            top: videoBounds.top,
-            width: videoBounds.width,
-            height: videoBounds.height,
-            opacity: mediaB ? 1 : (mediaA ? 0.3 : 1),
-          }}
+          className="absolute inset-0"
+          style={{ opacity: mediaB ? 1 : (mediaA ? 0.3 : 1) }}
         >
-          {(mediaB || mediaA) ? (
-            (mediaB || mediaA)!.type === 'video' ? (
-              <video
-                ref={videoBRef}
-                src={(mediaB || mediaA)!.url}
-                className="w-full h-full object-contain"
-                data-track="b"
-                muted
-                playsInline
-              />
-            ) : (
-              <img
-                ref={imgBRef}
-                src={(mediaB || mediaA)!.url}
-                className="w-full h-full object-contain"
-                alt="B"
-                data-track="b"
-                draggable={false}
-              />
-            )
-          ) : null}
+          <div className="absolute inset-0" style={transformStyle}>
+            <div style={stageMediaStyle}>
+              {(mediaB || mediaA) ? (
+                (mediaB || mediaA)!.type === 'video' ? (
+                  <video
+                    ref={videoBRef}
+                    src={(mediaB || mediaA)!.url}
+                    className="w-full h-full"
+                    style={{ objectFit }}
+                    data-track="b"
+                    muted
+                    playsInline
+                  />
+                ) : (
+                  <img
+                    ref={imgBRef}
+                    src={(mediaB || mediaA)!.url}
+                    className="w-full h-full"
+                    style={{ objectFit }}
+                    alt="B"
+                    data-track="b"
+                    draggable={false}
+                  />
+                )
+              ) : null}
+            </div>
+          </div>
         </div>
       )}
 
@@ -365,34 +474,41 @@ export function SliderComparison() {
       {/* Show mediaA, or mediaB with low opacity if only B is uploaded */}
       {videoBounds && (
         <div
+          className="absolute inset-0"
           style={{
-            ...clipperStyle,
-            ...transformStyle,
+            ...clipPathStyle,
             opacity: mediaA ? 1 : (mediaB ? 0.3 : 1),
           }}
         >
-          <div style={clippedMediaStyle}>
-            {(mediaA || mediaB) ? (
-              (mediaA || mediaB)!.type === 'video' ? (
-                <video
-                  ref={videoARef}
-                  src={(mediaA || mediaB)!.url}
-                  className="w-full h-full object-contain"
-                  data-track="a"
-                  muted
-                  playsInline
-                />
-              ) : (
-                <img
-                  ref={imgARef}
-                  src={(mediaA || mediaB)!.url}
-                  className="w-full h-full object-contain"
-                  alt="A"
-                  data-track="a"
-                  draggable={false}
-                />
-              )
-            ) : null}
+          {/* Full-viewport wrapper (clipped in screen space above) containing the
+              same transform as layer B, so A and B stay pixel-aligned at every
+              zoom/pan level and the wipe covers the zoomed content. */}
+          <div className="absolute inset-0" style={transformStyle}>
+            <div style={stageMediaStyle}>
+              {(mediaA || mediaB) ? (
+                (mediaA || mediaB)!.type === 'video' ? (
+                  <video
+                    ref={videoARef}
+                    src={(mediaA || mediaB)!.url}
+                    className="w-full h-full"
+                    style={{ objectFit }}
+                    data-track="a"
+                    muted
+                    playsInline
+                  />
+                ) : (
+                  <img
+                    ref={imgARef}
+                    src={(mediaA || mediaB)!.url}
+                    className="w-full h-full"
+                    style={{ objectFit }}
+                    alt="A"
+                    data-track="a"
+                    draggable={false}
+                  />
+                )
+              ) : null}
+            </div>
           </div>
         </div>
       )}
@@ -543,7 +659,7 @@ export function SliderComparison() {
           {/* Upload button A (top-left) */}
           <button
             onClick={(e) => { e.stopPropagation(); dropZoneA.openFileDialog() }}
-            className="absolute top-4 left-4 z-20 p-2 bg-black/60 hover:bg-accent/80 rounded-lg transition-colors group"
+            className="absolute top-16 left-4 z-20 p-2 bg-black/60 hover:bg-accent/80 rounded-lg transition-colors group"
             title="Replace Media A"
           >
             <Upload className="w-5 h-5 text-white group-hover:scale-110 transition-transform" />
@@ -552,13 +668,25 @@ export function SliderComparison() {
           {/* Upload button B (top-right) */}
           <button
             onClick={(e) => { e.stopPropagation(); dropZoneB.openFileDialog() }}
-            className="absolute top-4 right-4 z-20 p-2 bg-black/60 hover:bg-secondary/80 rounded-lg transition-colors group"
+            className="absolute top-16 right-4 z-20 p-2 bg-black/60 hover:bg-secondary/80 rounded-lg transition-colors group"
             title="Replace Media B"
           >
             <Upload className="w-5 h-5 text-white group-hover:scale-110 transition-transform" />
           </button>
         </>
       )}
+
+      {/* Fullscreen toggle for the slider view */}
+      <button
+        onClick={(e) => { e.stopPropagation(); toggleFullscreen() }}
+        onMouseDown={(e) => e.stopPropagation()}
+        className="absolute top-4 right-4 z-20 p-2 bg-black/60 hover:bg-white/20 rounded-lg transition-colors"
+        title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
+      >
+        {isFullscreen
+          ? <Minimize2 className="w-5 h-5 text-white" />
+          : <Maximize2 className="w-5 h-5 text-white" />}
+      </button>
 
       {/* A/B badges when media is loaded */}
       {mediaA && mediaB && videoBounds && (
@@ -572,7 +700,33 @@ export function SliderComparison() {
         </>
       )}
 
-      {/* Slider handle - constrained to video bounds */}
+      {/* Scaling control for media of differing dimensions/aspect ratios */}
+      {mediaA && mediaB && videoBounds && (
+        <div className="absolute top-4 left-4 z-20 flex items-center gap-1 bg-black/70 backdrop-blur-sm px-1.5 py-1">
+          <span className="text-[10px] text-text-muted px-1">Scale</span>
+          {(['fit', 'fill', 'stretch'] as const).map((mode) => (
+            <button
+              key={mode}
+              onClick={(e) => { e.stopPropagation(); setImageFitMode(mode) }}
+              className={cn(
+                'px-2 py-0.5 text-[10px] font-medium transition-colors',
+                imageFitMode === mode ? 'bg-accent text-white' : 'text-text-muted hover:text-text-primary'
+              )}
+              title={
+                mode === 'fit'
+                  ? 'Fit: show the whole image (letterbox)'
+                  : mode === 'fill'
+                    ? 'Fill: cover the frame, cropping overflow'
+                    : 'Stretch: fill the frame (may distort aspect ratio)'
+              }
+            >
+              {mode === 'fit' ? 'Fit' : mode === 'fill' ? 'Fill' : 'Stretch'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Slider handle - spans the full viewport so it tracks the zoomed content */}
       {videoBounds && !hideSlider && (
         <div
           className={cn(
@@ -582,15 +736,15 @@ export function SliderComparison() {
           style={
             isVertical
               ? {
-                  left: videoBounds.left + (sliderPosition / 100) * videoBounds.width,
-                  top: videoBounds.top,
-                  height: videoBounds.height,
+                  left: effectiveFraction * viewW,
+                  top: frameTop,
+                  height: Math.max(0, frameBottom - frameTop),
                   transform: 'translateX(-50%)',
                 }
               : {
-                  top: videoBounds.top + (sliderPosition / 100) * videoBounds.height,
-                  left: videoBounds.left,
-                  width: videoBounds.width,
+                  top: effectiveFraction * viewH,
+                  left: frameLeft,
+                  width: Math.max(0, frameRight - frameLeft),
                   transform: 'translateY(-50%)',
                 }
           }
@@ -611,6 +765,22 @@ export function SliderComparison() {
               <div className="w-px h-3 bg-black/30" />
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Vertical scrollbar — visible when the zoomed image is taller than the
+          viewport; drag to pan vertically. Hidden over the dropzone overlay. */}
+      {hasVerticalOverflow && mediaA && mediaB && !dropZoneA.isDragOver && !dropZoneB.isDragOver && (
+        <div
+          ref={scrollTrackRef}
+          className="absolute top-2 right-1 bottom-2 w-2.5 z-20 bg-white/10 hover:bg-white/15 transition-colors"
+          onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); setIsScrollDragging(true) }}
+          onWheel={containerProps.onWheel}
+        >
+          <div
+            className={cn('w-full bg-white/50 hover:bg-white/70', isScrollDragging ? 'cursor-grabbing' : 'cursor-grab')}
+            style={{ height: thumbHeightPx, transform: `translateY(${thumbTopPx}px)` }}
+          />
         </div>
       )}
 

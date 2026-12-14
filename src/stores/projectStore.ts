@@ -1,6 +1,12 @@
 import { create } from 'zustand'
 import type { ComparisonMode, BlendMode, SplitLayout, ExportSettings, ExportProgress, TransitionEngine, TransitionExportMode, WebGLComparisonSettings, WebGLComparisonMode, WebGLAnalysisMetrics, ROIRect, ScopesSettings, QuadViewSettings, RadialLoupeSettings, GridTileSettings, PixelGridSettings, MorphologicalSettings, MorphOperation, AspectRatioPreset, AspectRatioSettings, ResolutionPreset, ResolutionConfig } from '../types'
 
+// Scaling strategy when the two media have different dimensions/aspect ratios.
+// - fit:     letterbox inside the stage (no crop, preserves aspect)
+// - fill:    cover the stage, cropping overflow (preserves aspect)
+// - stretch: stretch to the stage exactly (may distort)
+export type ImageFitMode = 'fit' | 'fill' | 'stretch'
+
 // ASPECT-001: Aspect Ratio Presets configuration
 export const ASPECT_RATIO_PRESETS: Record<AspectRatioPreset, { label: string; ratio: number; description: string }> = {
   '16:9': { label: 'Landscape', ratio: 16 / 9, description: 'YouTube, TV' },
@@ -66,6 +72,8 @@ interface ProjectStore {
   sliderPosition: number
   sliderOrientation: 'vertical' | 'horizontal'
   hideSlider: boolean
+  // Scaling strategy for media of differing sizes
+  imageFitMode: ImageFitMode
 
   // ASPECT-001: Aspect Ratio Settings
   aspectRatioSettings: AspectRatioSettings
@@ -116,6 +124,7 @@ interface ProjectStore {
   setSliderPosition: (position: number) => void
   setSliderOrientation: (orientation: 'vertical' | 'horizontal') => void
   toggleHideSlider: () => void
+  setImageFitMode: (mode: ImageFitMode) => void
   toggleMetrics: () => void
   setMetrics: (ssim: number | null, psnr: number | null) => void
   setZoom: (zoom: number) => void
@@ -186,6 +195,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   sliderPosition: 50,
   sliderOrientation: 'vertical',
   hideSlider: false,
+  imageFitMode: 'fit',
 
   // ASPECT-001, ASPECT-002: Aspect Ratio and Resolution default settings
   aspectRatioSettings: {
@@ -350,6 +360,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   setSliderPosition: (position) => set({ sliderPosition: position }),
   setSliderOrientation: (orientation) => set({ sliderOrientation: orientation }),
   toggleHideSlider: () => set((state) => ({ hideSlider: !state.hideSlider })),
+  setImageFitMode: (mode) => set({ imageFitMode: mode }),
   toggleMetrics: () => set((state) => ({ showMetrics: !state.showMetrics })),
   setMetrics: (ssim, psnr) => set({ metricsSSIM: ssim, metricsPSNR: psnr }),
   setZoom: (zoom) => set({ zoom: Math.max(1, Math.min(10, zoom)) }),

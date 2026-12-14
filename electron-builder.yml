@@ -1,0 +1,42 @@
+appId: ai.dualview.desktop
+productName: DualView
+copyright: Copyright © DualView contributors
+
+directories:
+  output: release
+  buildResources: build
+
+# Only ship the compiled web app and the Electron entry points. All runtime
+# dependencies are bundled by Vite into dist/, so node_modules is not needed.
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.png
+
+nsis:
+  artifactName: DualView-${version}-setup.exe
+  # Per-user install (into %LOCALAPPDATA%\Programs), so no administrator rights
+  # are required. The user can still choose the install directory.
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: DualView
+  deleteAppDataOnUninstall: false
+
+portable:
+  artifactName: DualView-${version}-portable.exe

@@ -31,3 +31,7 @@ dist-ssr
 # Browser security test artifacts
 playwright-report/
 test-results/
+
+# Electron packaging output and generated offline assets
+release/
+public/ffmpeg-core/

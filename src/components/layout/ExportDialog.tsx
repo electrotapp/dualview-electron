@@ -18,6 +18,8 @@ import { getAllEngines, getAllVariants, getShader, getTotalShaderCount } from '.
 import { exportStitchedVideo, downloadStitchedVideo, getTrackExportInfo, type StitchExportProgress } from '../../lib/stitchExport'
 import type { ExportSource, SweepStyle, TransitionEngine, TransitionExportMode } from '../../types'
 import { formatTime } from '../../lib/utils'
+import '../../lib/gifJs'
+import { gifWorkerUrl } from '../../lib/gifJs'
 
 type ExportMode = 'video' | 'screenshot' | 'pdf' | '3d' | 'transition' | 'stitch'
 
@@ -527,7 +529,7 @@ export function ExportDialog({ isOpen, onClose, canvasRef }: ExportDialogProps) 
             quality: 10,
             width: gifOptions.width,
             height: gifOptions.height,
-            workerScript: 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js',
+            workerScript: gifWorkerUrl(),
           })
 
           const frameDelay = Math.round(1000 / gifOptions.fps)
@@ -915,7 +917,7 @@ export function ExportDialog({ isOpen, onClose, canvasRef }: ExportDialogProps) 
           quality: 10,
           width: gifOptions.width,
           height: gifOptions.height,
-          workerScript: 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js',
+          workerScript: gifWorkerUrl(),
         })
 
         const frameDelay = Math.round(1000 / gifOptions.fps)
@@ -1417,7 +1419,7 @@ export function ExportDialog({ isOpen, onClose, canvasRef }: ExportDialogProps) 
           quality: 10,
           width: gifCanvas.width,
           height: gifCanvas.height,
-          workerScript: 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js',
+          workerScript: gifWorkerUrl(),
         })
 
         const frameDelay = Math.round(1000 / export3DFps)
@@ -1854,7 +1856,7 @@ export function ExportDialog({ isOpen, onClose, canvasRef }: ExportDialogProps) 
           quality: 10,
           width: gifOptions.width,
           height: gifOptions.height,
-          workerScript: 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js',
+          workerScript: gifWorkerUrl(),
         })
 
         const frameDelay = Math.round(1000 / gifOptions.fps)
